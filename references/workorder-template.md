@@ -1,7 +1,7 @@
 # <项目名> · <任务标题>执行工单（`<TASK-CODE>` · YYYY-MM-DD）
 
 > *（可选 · 仅当本工单作为 `Collaborate` 多模型协作子任务时保留，单线 `Execute` 直接删除本行）*
-> **协作元信息**：任务 ID `<W1-T1>` ｜ 所属波次 `<Wave 1>` ｜ 统一基线 `<B0-short-sha>` ｜ 分支与外部 Worktree `collab/<topic>-w1-t1`（`../<repo>-wt-w1-t1`）｜ **Allowed Write Paths（独占允许写入白名单）**：`<精确文件/目录列表>`（严禁修改白名单外文件与共享保留文件）
+> **协作元信息**：任务 ID `<W1-T1>` ｜ 所属波次 `<Wave 1>` ｜ 隔离档位 `<Shared Workspace / Isolated Worktree>` ｜ 基线 `<B0-short-sha>` ｜ 工作目录 `<共享目录（禁 Git 写命令）或外部 Worktree 路径与分支>` ｜ **Allowed Write Paths（独占允许写入白名单）**：`<精确文件/目录列表>`（严禁修改白名单外文件与共享保留文件）
 
 > **立项背景**：简述用户原始反馈/需求来源与本次要解决的核心痛点（1～4 条，尽量带实测数据或复现事实）。
 >
