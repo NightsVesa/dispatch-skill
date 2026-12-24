@@ -6,9 +6,11 @@
 
 ## 一、核心硬纪律（拆分与调度前必核）
 
-1. **目录解耦（绝不污染业务分支）**：
-   - **同机本地协作**：协调目录默认建在主仓库外部（如 `../<repo>-collab/<topic>-YYYYMMDD/`），或写入 `.git/info/exclude` 保持未跟踪；各 Worktree 通过精确绝对路径**只读**读取，**严禁把 `master.md`、子工单或 `progress.md` 提交进业务分支**。
-   - **跨机器 / 远程协作**：使用仓库地址 + 相对路径 + 精确 Commit 交接，并将不可变的静态子工单内容直接内联到启动提示词中；**严禁把 `progress.md` 混入业务分支**。
+1. **轻重落盘与目录解耦（绝不污染业务分支，兼顾沙箱权限）**：
+   - **2 路单波次轻分工（默认免落盘）**：当满足「≤ 2 个并行子任务 + 单波次 + `Shared Workspace` 档位（含中途叫停顺手分出一半活）」时，**无需新建协调目录、`master.md` 和 `progress.md`**，直接在对话中给出「白名单分工表 + 1～2 段可直接复制的 Worker 启动提示词」，零仪式负担。
+   - **重协作落盘（≥ 3 路 / 跨波次 / `Isolated Worktree`）**：
+     - **同机本地**：优先建在主仓库外部（如 `../<repo>-collab/<topic>-YYYYMMDD/`）；若宿主 Agent 沙箱禁止写工作区外路径，**自动回退至仓库内 `.dispatch-collab/<topic>-YYYYMMDD/` 并将 `.dispatch-collab/` 追加写入 `.git/info/exclude`**（本机私有忽略，既不修改 `.gitignore`、又不脏 `git status`）；各 Worktree 通过精确绝对路径**只读**读取，**严禁把协调文档提交进业务分支**。
+     - **跨机器 / 远程协作**：使用仓库地址 + 相对路径 + 精确 Commit 交接，并将不可变的静态子工单内容直接内联到启动提示词中；**严禁把 `progress.md` 混入业务分支**。
 2. **隔离档位自主决策（由模型根据任务与仓库状态自动选定，闸门 1 说明依据，用户可覆盖）**：
 
    | 隔离档位 | 模型自动选用的典型条件 | 核心纪律 |
@@ -31,8 +33,10 @@
    - 拆分前核查新 Worktree 可运行性：若存在共享端口/本地测试库竞争，限定并行 Worker 仅跑隔离单测，将 E2E/全量集成测试收归集成分支执行；若依赖/配置复刻成本过高，直接切回 **轻量共享目录** 档位。
 6. **共享文件保留清单（`Reserved Shared Files`）**：
    - 锁文件（`package-lock.json` / `pnpm-lock.yaml` / `go.sum` 等）、数据库迁移序号文件、路由/组件总注册表、公共 barrel 文件（`index.ts`）、全局配置与自动生成产物，**默认禁止并行 Worker 修改**，统一收归 Wave 0 或集成阶段单点处理。
-7. **两道不可跳过的人工闸门**：
-   - **闸门 1（拆分与档位确认）**：先展示自动选定的隔离档位及依据、Wave 拆分方案、共享契约与各任务写入白名单，**经用户确认后**再进入派发执行（生成工单不等于授权执行）。
+7. **两道精准人工闸门**：
+   - **闸门 1（方案确认 / 写操作前拦截）**：
+     - **手动分发模式**：一次输出「自主选定的隔离档位及依据 + 分波方案 + 白名单 + 现成可复制启动提示词」，用户认同即可直接复制发出（省去一轮空转确认）；
+     - **涉及动作执行时必停**：凡需要**自动拉起原生子代理**、或需要**执行 Git 写操作（切分支 / 打 Checkpoint Commit / 创建 Worktree）**时，必须先停下来等用户拍板后再动手（生成工单不等于授权执行）。
    - **闸门 2（越界/冲突拦截）**：核验发现白名单越界、合并冲突或跨波次契约变更时立即暂停汇报，禁止静默覆盖或擅自改版重派。
 8. **独立评审防伪**：
    - 最终评审直接调用现有 `Review` 模式（[review-template.md](./review-template.md) 模板 R1）评审 `base..integration`（或收口改动）完整 diff。
@@ -68,10 +72,10 @@
 
 ---
 
-## 三、协调目录推荐结构（主仓库外）
+## 三、协调目录推荐结构（仅重协作落盘；2 路轻分工免建目录）
 
 ```text
-../<repo>-collab/<topic>-YYYYMMDD/
+../<repo>-collab/<topic>-YYYYMMDD/          # 优先主仓库外；沙箱受限时改用 .dispatch-collab/<topic>-YYYYMMDD/（写入 .git/info/exclude）
 ├── master.md         # 总纲：目标、契约、Wave 计划、白名单矩阵与集成顺序
 ├── progress.md       # 5 态轻量进度表（仅由 Orchestrator 维护，绝不提交进业务分支）
 └── tasks/
@@ -114,19 +118,23 @@
 - 目标：<完成公共类型/脚手架/共享配置改动并验收提交，产生统一基线 Commit `B0`>
 
 ### Wave 1（并行波次 · 统一基线 `<B0-short-sha>`）
-| 任务 ID | 任务目标 | 分支与外部 Worktree | Allowed Write Paths（严格两两不相交） | 子工单路径 |
+| 任务 ID | 任务目标 | 工作目录 / 分支（按所选档位填写） | Allowed Write Paths（严格两两不相交） | 子工单路径 |
 |---|---|---|---|---|
-| `W1-T1` | <目标> | `collab/<topic>-w1-t1` / `../<repo>-wt-w1-t1` | `<路径白名单 A>` | `<子工单绝对路径>` |
-| `W1-T2` | <目标> | `collab/<topic>-w1-t2` / `../<repo>-wt-w1-t2` | `<路径白名单 B>` | `<子工单绝对路径>` |
+| `W1-T1` | <目标> | <Worktree：`collab/<topic>-w1-t1` / `../<repo>-wt-w1-t1`；共享目录：`<repo-path>`（禁 Git 写命令）> | `<路径白名单 A>` | `<子工单绝对路径>` |
+| `W1-T2` | <目标> | <Worktree：`collab/<topic>-w1-t2` / `../<repo>-wt-w1-t2`；共享目录：`<repo-path>`（禁 Git 写命令）> | `<路径白名单 B>` | `<子工单绝对路径>` |
 
 > *如需后续波次，须在 Wave 1 统一集成并生成新基线 Commit `B1` 后再开启 Wave 2。*
 
-## 4. 波次集成顺序与收口验收
-1. 对每个 `Submitted` 子任务执行机械越界核验：`git diff --name-only <wave-base>..HEAD`，确认全部改动落在其 `Allowed Write Paths` 内。
-2. 按顺序 `<W1-T1 → W1-T2>` 合入 `collab/<topic>-integration`；如遇冲突立即停下汇报，禁止直接覆盖。
-3. 在用户允许范围内执行集成分支全量校验（含共享文件收口改动与集成/E2E 测试）。
-4. 使用 `dispatch` 的 **Review 模式（模板 R1）**，针对 `<initial-base>..collab/<topic>-integration` 生成独立评审提示词。
-5. 默认停在 `collab/<topic>-integration`，输出验收报告与 Worktree 清理命令（未经授权不推送、不合并主分支、不删未合并分支）。
+## 4. 波次集成顺序与收口验收（按所选档位保留对应路径）
+1. **机械越界核验**：
+   - *Isolated Worktree*：逐分支跑 `git diff --name-only <wave-base>..HEAD`，确认全部改动落在各自 `Allowed Write Paths` 内；
+   - *Shared Workspace*：统一跑 `git status -s` 与 `git diff --name-only`，确认改动并集 100% 落在各任务白名单（及留守 WIP）内。
+2. **整合与共享文件收口**：
+   - *Isolated Worktree*：按顺序 `<W1-T1 → W1-T2>` 合入 `collab/<topic>-integration`（遇冲突立即停下汇报，禁止覆盖），再处理 `Reserved Shared Files`；
+   - *Shared Workspace*：直接在当前功能分支处理 `Reserved Shared Files`，按用户授权决定收口提交方式。
+3. **全量校验**：在用户允许范围内执行集成分支/收口工作区的全量构建与测试（含集成/E2E 测试）。
+4. **独立评审**：使用 `dispatch` 的 **Review 模式（模板 R1）**，针对基线到收口状态的完整 diff 生成独立评审提示词。
+5. **交付收口**：默认停在集成/当前功能分支，输出验收报告（Worktree 档位另附 `git worktree remove` 清理命令；未经授权不推送、不合并主分支、不删未合并分支）。
 ```
 
 ---
